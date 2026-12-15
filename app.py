@@ -1,5 +1,6 @@
 import os
 import asyncio
+import urllib.parse
 import pandas as pd
 import streamlit as st
 import edge_tts
@@ -85,14 +86,20 @@ with col2:
                 st.session_state.chat_history.append(("पालक", user_text))
                 prompt = "\n".join([f"{role}: {msg}" for role, msg in st.session_state.chat_history[-6:]])
                 
-                try:
-                    response = client.models.generate_content(
-                        model="gemini-3.8-flash",
+                ai_reply = None
+                for m_name in ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+                    try:
+                        response = client.models.generate_content(
+                            model=m_name,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION, temperature=0.7)
+                        )
+                        ai_reply = response.text.strip()
+                        break
+                    except Exception:
+                        continue
 
-                        contents=prompt,
-                        config=types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION, temperature=0.7)
-                    )
-                    ai_reply = response.text.strip()
+                if ai_reply:
                     st.session_state.chat_history.append(("आरती (AI)", ai_reply))
                     st.session_state.last_audio = asyncio.run(text_to_speech(ai_reply))
                     
@@ -107,8 +114,8 @@ with col2:
                         "शेवटचा प्रतिसाद": user_text
                     })
                     st.rerun()
-                except Exception as e:
-                    st.error(f"API एरर: {e}")
+                else:
+                    st.warning("सर्व्हरवर तात्पुरती गर्दी आहे, कृपया २ सेकंदांनी पुन्हा बोला.")
 
     for role, msg in st.session_state.chat_history:
         st.markdown(f"**{role}:** {msg}")
@@ -117,5 +124,9 @@ st.divider()
 st.subheader("३. थेट CRM मध्ये जाणारा डेटा (Auto-CRM Sync Preview)")
 if st.session_state.leads:
     st.dataframe(pd.DataFrame(st.session_state.leads), use_container_width=True)
+    
+    # पालकांना WhatsApp वर कन्फर्मेशन पाठवण्याचे बटण
+    wa_msg = urllib.parse.quote(f"नमस्कार {p_name} जी, यश अकॅडमी बारामतीमध्ये {s_class} च्या मोफत डेमो लेक्चरसाठी तुमची नोंदणी झाली आहे. धन्यवाद!")
+    st.link_button("💬 पालकांना WhatsApp वर डेमो कन्फर्मेशन पाठवा", f"https://wa.me{p_phone}?text={wa_msg}")
 else:
     st.info("कॉल सुरू झाल्यावर पालकांचा डेटा येथे आपोआप अपडेट होईल.")
