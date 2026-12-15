@@ -10,8 +10,7 @@ from datetime import datetime
 
 st.set_page_config(page_title="AI Admission Counselor", page_icon="📞", layout="wide")
 
-# API Key Streamlit Secrets मधून घेणे
-api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
+api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", "")).strip()
 client = genai.Client(api_key=api_key) if api_key else None
 
 SYSTEM_INSTRUCTION = """
@@ -84,28 +83,31 @@ with col2:
             user_text = speech_to_text(audio_value)
             if user_text and (not st.session_state.chat_history or st.session_state.chat_history[-1][1] != user_text):
                 st.session_state.chat_history.append(("पालक", user_text))
-                
                 prompt = "\n".join([f"{role}: {msg}" for role, msg in st.session_state.chat_history[-6:]])
-                response = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt,
-                    config=types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION, temperature=0.7)
-                )
-                ai_reply = response.text.strip()
-                st.session_state.chat_history.append(("आरती (AI)", ai_reply))
-                st.session_state.last_audio = asyncio.run(text_to_speech(ai_reply))
                 
-                status = "🔥 Hot Lead (Demo Booked)" if any(w in user_text for w in ["हो", "येऊ", "नक्की", "बुक", "चालेल", "उद्या"]) else "🟡 Warm Lead"
-                st.session_state.leads = [l for l in st.session_state.leads if l["मोबाईल नंबर"] != p_phone]
-                st.session_state.leads.append({
-                    "वेळ": datetime.now().strftime("%H:%M"),
-                    "पालकांचे नाव": p_name,
-                    "मोबाईल नंबर": p_phone,
-                    "इयत्ता": s_class,
-                    "CRM स्टेटस": status,
-                    "शेवटचा प्रतिसाद": user_text
-                })
-                st.rerun()
+                try:
+                    response = client.models.generate_content(
+                        model="gemini-2.0-flash",
+                        contents=prompt,
+                        config=types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION, temperature=0.7)
+                    )
+                    ai_reply = response.text.strip()
+                    st.session_state.chat_history.append(("आरती (AI)", ai_reply))
+                    st.session_state.last_audio = asyncio.run(text_to_speech(ai_reply))
+                    
+                    status = "🔥 Hot Lead (Demo Booked)" if any(w in user_text for w in ["हो", "येऊ", "नक्की", "बुक", "चालेल", "उद्या"]) else "🟡 Warm Lead"
+                    st.session_state.leads = [l for l in st.session_state.leads if l["मोबाईल नंबर"] != p_phone]
+                    st.session_state.leads.append({
+                        "वेळ": datetime.now().strftime("%H:%M"),
+                        "पालकांचे नाव": p_name,
+                        "मोबाईल नंबर": p_phone,
+                        "इयत्ता": s_class,
+                        "CRM स्टेटस": status,
+                        "शेवटचा प्रतिसाद": user_text
+                    })
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"API एरर: {e}")
 
     for role, msg in st.session_state.chat_history:
         st.markdown(f"**{role}:** {msg}")
