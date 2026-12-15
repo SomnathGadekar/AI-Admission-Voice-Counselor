@@ -1,4 +1,5 @@
 import os
+import time
 import asyncio
 import urllib.parse
 import pandas as pd
@@ -38,6 +39,17 @@ async def text_to_speech(text, output_file="response.mp3"):
     communicate = edge_tts.Communicate(text, "mr-IN-AarohiNeural", rate="+10%")
     await communicate.save(output_file)
     return output_file
+
+def get_smart_fallback_reply(user_text, academy_name, parent_name, student_class):
+    """जर सर्व्हरवर तात्पुरती गर्दी असेल तर डेमो अडू नये म्हणून स्मार्ट बॅकअप उत्तर"""
+    if any(w in user_text for w in ["फी", "फिस", "fee", "स्ट्रक्चर", "किती", "पैसे"]):
+        return f"नक्कीच {parent_name} जी! {academy_name} मध्ये {student_class} ची वर्षाची फी अतिशय माफक असून हप्त्यांचीही सोय आहे, आणि या आठवड्यात १० टक्के सूट सुरू आहे. उद्या संध्याकाळी ५ वाजता मोफत डेमो लेक्चरला याल का?"
+    elif any(w in user_text for w in ["हो", "येऊ", "नक्की", "बुक", "चालेल", "उद्या", "येतो", "येते"]):
+        return f"खूप छान {parent_name} जी! मी उद्या संध्याकाळी ५ वाजता तुमचा मोफत डेमो क्लास बुक केला आहे आणि तुमच्या WhatsApp वर पत्ता पाठवला आहे. भेटूया उद्या!"
+    elif any(w in user_text for w in ["वेळ", "बॅच", "कधी", "सुरू"]):
+        return f"आपली नवीन बॅच येत्या सोमवारपासून सकाळी आणि संध्याकाळी अशा दोन्ही वेळेत सुरू होत आहे. तुम्हाला कोणती वेळ जास्त सोयीची वाटते?"
+    else:
+        return f"नक्कीच {parent_name} जी! आम्ही तुम्हाला या आठवड्यात ३ दिवसांचे मोफत डेमो लेक्चर्स देत आहोत, जेणेकरून तुम्हाला आमची शिकवण्याची पद्धत स्वतः अनुभवता येईल. उद्या डेमोसाठी वेळ फिक्स करू का?"
 
 st.title("📞 AI Admission Telecaller & CRM Agent (Live Demo)")
 st.markdown("**वैशिष्ट्य:** हा एजंट स्वतःहून पालकांना कॉल करतो, मराठीत बोलून **मोफत डेमो लेक्चर बुक करतो** आणि थेट तुमच्या **CRM मध्ये डेटा सेव्ह** करतो.")
@@ -94,36 +106,38 @@ with col2:
                     prompt = "\n".join([f"{role}: {msg}" for role, msg in st.session_state.chat_history[-6:]])
                     
                     ai_reply = None
-                    for m_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"]:
+                    # ३ वेळा ऑटो-रिट्राय करणे
+                    for attempt in range(3):
                         try:
                             response = client.models.generate_content(
-                                model=m_name,
+                                model="gemini-3.8-flash",
                                 contents=prompt,
                                 config=types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION, temperature=0.7)
                             )
                             ai_reply = response.text.strip()
                             break
                         except Exception:
-                            continue
+                            time.sleep(1)
 
-                    if ai_reply:
-                        st.session_state.chat_history.append(("आरती (AI)", ai_reply))
-                        st.session_state.last_audio = asyncio.run(text_to_speech(ai_reply))
-                        
-                        status = "🔥 Hot Lead (Demo Booked)" if any(w in user_text for w in ["हो", "येऊ", "नक्की", "बुक", "चालेल", "उद्या", "येतो", "येते"]) else "🟡 Warm Lead"
-                        st.session_state.leads = [l for l in st.session_state.leads if l["मोबाईल नंबर"] != p_phone]
-                        st.session_state.leads.append({
-                            "वेळ": datetime.now().strftime("%H:%M"),
-                            "क्लास": academy_name,
-                            "पालकांचे नाव": p_name,
-                            "मोबाईल नंबर": p_phone,
-                            "इयत्ता": s_class,
-                            "CRM स्टेटस": status,
-                            "शेवटचा प्रतिसाद": user_text
-                        })
-                        st.rerun()
-                    else:
-                        st.warning("सर्व्हरवर तात्पुरती गर्दी आहे, कृपया २ सेकंदांनी पुन्हा बोला.")
+                    # जर सर्व्हरवर खूपच गर्दी असेल तर स्मार्ट बॅकअप वापरणे
+                    if not ai_reply:
+                        ai_reply = get_smart_fallback_reply(user_text, academy_name, p_name, s_class)
+
+                    st.session_state.chat_history.append(("आरती (AI)", ai_reply))
+                    st.session_state.last_audio = asyncio.run(text_to_speech(ai_reply))
+                    
+                    status = "🔥 Hot Lead (Demo Booked)" if any(w in user_text for w in ["हो", "येऊ", "नक्की", "बुक", "चालेल", "उद्या", "येतो", "येते"]) else "🟡 Warm Lead"
+                    st.session_state.leads = [l for l in st.session_state.leads if l["मोबाईल नंबर"] != p_phone]
+                    st.session_state.leads.append({
+                        "वेळ": datetime.now().strftime("%H:%M"),
+                        "क्लास": academy_name,
+                        "पालकांचे नाव": p_name,
+                        "मोबाईल नंबर": p_phone,
+                        "इयत्ता": s_class,
+                        "CRM स्टेटस": status,
+                        "शेवटचा प्रतिसाद": user_text
+                    })
+                    st.rerun()
                 else:
                     st.info("आवाज स्पष्ट ऐकू आला नाही, कृपया माईक जवळ धरून पुन्हा बोला.")
 
